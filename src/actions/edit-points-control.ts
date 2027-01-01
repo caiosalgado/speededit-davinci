@@ -2,7 +2,7 @@ import { action } from "@elgato/streamdeck";
 import { ShortcutDial } from "./shortcut-dial";
 
 /**
- * Turn: nudge the selected edit point by several frames (Shift+, / Shift+.).
+ * Turn: nudge the selected edit point (Shift+, / Shift+.).
  * This trims the clips, it does not move the playhead. Press: change which side
  * of the cut is selected (U). Resolve does not report the side, so none is shown.
  */

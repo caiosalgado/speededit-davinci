@@ -102,7 +102,7 @@
 			"Name": "Edit Points Control",
 			"UUID": "com.caio.davinci.edit-points-control",
 			"Icon": "imgs/actions/dials/edit-points-control/icon",
-			"Tooltip": "Trim at the selected edit point. Rotate: nudge the edit by several frames (Shift+,/.). Press: change the side of the cut (U).",
+			"Tooltip": "Trim at the selected edit point. Rotate: nudge the edit (Shift+,/.). Press: change the side of the cut (U).",
 			"Controllers": [
 				"Encoder"
 			],
