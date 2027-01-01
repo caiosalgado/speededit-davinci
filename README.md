@@ -5,7 +5,7 @@
 [![Stream Deck SDK](https://img.shields.io/badge/Stream%20Deck-SDK%202.0-purple.svg)](https://docs.elgato.com/streamdeck/sdk/)
 [![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
 
-> Professional Stream Deck + plugin for DaVinci Resolve editors. Transform your Stream Deck into a powerful editing control surface with 4 smart dials and 19 essential buttons.
+> Stream Deck + plugin for editing in DaVinci Resolve, with 4 dials and 16 buttons.
 
 **⚠️ Currently macOS-only** — Windows support planned for future releases.
 
@@ -15,22 +15,16 @@
 
 ### 🎛️ **4 Smart Dials (Encoders)**
 - **Zoom Control** — Twist to zoom in/out, press to fit timeline
-- **Playhead Control** — Spin for frame-perfect scrubbing, press for precision mode  
+- **Playhead Control** — Spin for frame-perfect scrubbing, press to switch between one frame and one second  
 - **Jump Control** — Turn to hop between cuts, press for edit point selection
-- **Edit Point Dial** — Press to cycle edit modes, twist to navigate edit points
+- **Edit Point Dial** — Twist to nudge the selected edit point, press to change the side of the cut
 
-### 🔘 **19 Essential Buttons**
+### 🔘 **16 Buttons**
 - **Playback Controls** — J/L/K workflow, Play/Pause, Play Reverse/Forward
 - **Editing Tools** — Cut, Trim Mode Toggle, Delete, Ripple Delete
 - **Smart Selection** — Select clips left/right of playhead across all tracks
 - **Organization** — Move clips up/down between tracks, Magnetic toggle
 - **Advanced** — Ripple Trim Start/End, Disable Clip, Fullscreen Toggle
-
-### ⚡ **Speed Benefits**
-- Edit up to **3× faster** with dedicated hardware controls
-- Eliminate mouse fatigue and menu diving
-- Professional workflow optimization
-- Instant access to most-used DaVinci shortcuts
 
 ---
 
@@ -57,9 +51,8 @@
 
 3. **Build and install:**
    ```bash
-   npm run build
-   streamdeck pack com.caio.davinci.sdPlugin
-   open SpeedEdit-for-DaVinci-v0.1.0.streamDeckPlugin
+   npm run pack
+   open com.caio.davinci.streamDeckPlugin
    ```
 
 4. **Grant accessibility permissions:**
@@ -72,20 +65,22 @@
 
 ### Development Mode
 ```bash
+npx streamdeck link com.caio.davinci.sdPlugin
 npm run watch
 ```
 This starts the plugin in development mode with hot reloading.
 
 ### Building for Distribution
 ```bash
-npm run build
-streamdeck pack com.caio.davinci.sdPlugin
+npm run pack
 ```
 
-### Validation
+### Tests
 ```bash
-streamdeck validate com.caio.davinci.sdPlugin
+npm test
+npm run validate
 ```
+The tests run the built plugin against a fake Stream Deck and check the keys each button and dial sends. They do not need Resolve or the hardware.
 
 ### Project Structure
 ```
@@ -115,16 +110,16 @@ streamdeck validate com.caio.davinci.sdPlugin
 | Button | Shortcut | Function |
 |--------|----------|----------|
 | Cut Clip | `Cmd + B` | Razor split at playhead |
-| Delete Clip | `Delete` | Remove clip (leaves gap) |
-| Ripple Delete | `Shift + Delete` | Remove clip (closes gap) |
+| Delete Clip | `Backspace` | Remove clip (leaves gap) |
+| Ripple Delete | `Shift + Backspace` | Remove clip (closes gap) |
 | Trim Mode Toggle | `T` / `A` | Switch between Trim and Selection modes |
 | Disable Clip | `D` | Enable/disable selected clip |
 
 ### **Smart Selection**
 | Button | Shortcut | Function |
 |--------|----------|----------|
-| Select Left | `Option + Cmd + Y` | Select all clips before playhead |
-| Select Right | `Option + Y` | Select all clips after playhead |
+| Select Left | `Option + Cmd + Y` | Select the clip under the playhead and all before it |
+| Select Right | `Option + Y` | Select the clip under the playhead and all after it |
 | Magnetic Toggle | `N` | Toggle timeline snapping |
 
 ### **Organization**
@@ -138,29 +133,25 @@ streamdeck validate com.caio.davinci.sdPlugin
 |--------|----------|----------|
 | Ripple Trim Start | `Cmd + Shift + [` | Trim start to playhead |
 | Ripple Trim End | `Cmd + Shift + ]` | Trim end to playhead |
-| Fullscreen Toggle | `Cmd + F` | Toggle fullscreen mode |
+| Fullscreen Toggle | `Cmd + F` | Toggle the cinema viewer |
 
 ### **Smart Dials (Encoders)**
 | Dial | Rotate | Press | Function |
 |------|--------|-------|----------|
 | Zoom Control | `Cmd + +/-` | `Shift + Z` | Zoom timeline / Fit all |
-| Playhead Control | Arrow keys | Toggle mode | Scrub timeline / Precision mode |
+| Playhead Control | `←/→`, with `Shift` in fast mode | Toggle mode | Move one frame / one second |
 | Jump Control | `↑/↓` | `V` | Jump to cuts / Edit point select |
-| Edit Points | `Shift + ,/.` | `U` | Navigate edits / Cycle edit modes |
+| Edit Points | `Shift + ,/.` | `U` | Nudge the selected edit / Change side |
 
 ---
 
 ## 🔧 Technical Implementation
 
 ### **AppleScript Integration**
-The plugin uses AppleScript to send keyboard commands to DaVinci Resolve:
+The plugin sends the default DaVinci Resolve shortcuts with AppleScript (`src/utils/keyboard.ts`):
 
-```typescript
-// Example: Cut clip implementation
-await execAsync(`osascript -e 'tell application "DaVinci Resolve" to activate'`);
-await new Promise(resolve => setTimeout(resolve, 100));
-await execAsync(`osascript -e 'tell application "System Events" to keystroke "b" using command down'`);
-```
+- It brings Resolve to the front first. If Resolve is closed or does not come to the front, no key is sent, so a Delete never reaches another app.
+- Keys go out one at a time, in order. Fast dial turns are merged into one call, so no step is lost.
 
 ### **Key Code Usage**
 For special keys, we use macOS key codes instead of character strings:
@@ -168,15 +159,11 @@ For special keys, we use macOS key codes instead of character strings:
 - **Special Chars**: Space (49), Delete (51), Brackets (33, 30)
 
 ### **Error Handling**
-All actions include comprehensive error handling and logging:
-```typescript
-try {
-    streamDeck.logger.info("Action executed");
-    // Command execution
-} catch (error) {
-    streamDeck.logger.error("Error:", error);
-}
-```
+When a key cannot be sent, the button or dial shows the Stream Deck alert and the reason goes to the plugin log.
+
+### **Known Limits**
+- It sends keyboard shortcuts, so it needs the default ones in Resolve. A custom preset works if it keeps the shortcuts listed above.
+- Resolve does not report snapping, so the Magnetic icon can be out of step if you also toggle snapping in Resolve.
 
 ---
 
@@ -189,9 +176,8 @@ try {
    ```
 3. **Follow the coding standards**
    - Use TypeScript
-   - Include proper error handling
-   - Add logging with `streamDeck.logger`
-   - Test all functionality
+   - Extend `ShortcutButton` or `ShortcutDial`
+   - Add the keys to `test/plugin.test.mjs`
 4. **Submit a pull request**
 
 ### **Adding New Buttons**
