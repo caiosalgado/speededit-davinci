@@ -114,6 +114,11 @@ test("every action in the manifest is covered here", () => {
 	);
 });
 
+test("the manifest passes no stray argument to Node", () => {
+	// Stream Deck hands any other "Debug" text to Node as if it were a file to run.
+	assert.ok([undefined, "enabled", "break"].includes(manifest.Nodejs.Debug));
+});
+
 test("dials use a layout that can show the value", () => {
 	for (const a of manifest.Actions.filter((a) => a.Controllers.includes("Encoder"))) assert.equal(a.Encoder.layout, "$A1");
 });
