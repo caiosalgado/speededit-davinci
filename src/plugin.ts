@@ -24,8 +24,8 @@ import { DeleteClip } from "./actions/delete-clip";
 import { RippleDelete } from "./actions/ripple-delete";
 
 
-// We can enable "trace" logging so that all messages between the Stream Deck, and the plugin are recorded. When storing sensitive information
-streamDeck.logger.setLevel(LogLevel.TRACE);
+// Key names only. TRACE is refused outside debug mode.
+streamDeck.logger.setLevel(LogLevel.INFO);
 
 // Register all DaVinci Resolve actions
 streamDeck.actions.registerAction(new CutClip());

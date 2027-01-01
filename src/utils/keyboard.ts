@@ -1,149 +1,77 @@
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import streamDeck from "@elgato/streamdeck";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
-/**
- * Send a key combination using AppleScript (macOS only)
- */
-export async function sendKeyCommand(key: string, modifiers: string[] = []): Promise<void> {
-    try {
-        // First ensure DaVinci Resolve is focused
-        await execAsync(`osascript -e 'tell application "DaVinci Resolve" to activate'`);
-        await new Promise(resolve => setTimeout(resolve, 100)); // Small delay
-        
-        let modifierString = '';
-        
-        // Handle modifier keys (can be combined)
-        const modKeys = [];
-        if (modifiers.includes('command') || modifiers.includes('cmd')) {
-            modKeys.push('command down');
-        }
-        if (modifiers.includes('shift')) {
-            modKeys.push('shift down');
-        }
-        if (modifiers.includes('ctrl') || modifiers.includes('control')) {
-            modKeys.push('control down');
-        }
-        if (modifiers.includes('alt') || modifiers.includes('option')) {
-            modKeys.push('option down');
-        }
-        modifierString = modKeys.join(', ');
-        
-        // Create AppleScript command
-        const script = `tell application "System Events" to keystroke "${key}" using {${modifierString}}`;
-        
-        streamDeck.logger.info(`Executing AppleScript: ${script}`);
-        // Execute the command
-        await execAsync(`osascript -e '${script}'`);
-        
-    } catch (error) {
-        streamDeck.logger.error('Error sending key command:', error);
-        throw error;
-    }
+export type Modifier = "command" | "shift" | "option" | "control";
+
+/** A key to send: a character, or a macOS key code for keys that have no character. */
+export type Shortcut = {
+	key: string | number;
+	modifiers?: Modifier[];
+};
+
+type Job = { stroke: string; count: number; done: Promise<void>; started: boolean };
+
+let lastJob: Job | undefined;
+
+function toAppleScript({ key, modifiers = [] }: Shortcut): string {
+	const stroke = typeof key === "number" ? `key code ${key}` : `keystroke "${key}"`;
+	return modifiers.length ? `${stroke} using {${modifiers.map((m) => `${m} down`).join(", ")}}` : stroke;
 }
 
 /**
- * Send a simple key press using AppleScript
+ * Brings Resolve to the front and only then sends the keys. If Resolve does not
+ * come to the front, nothing is sent, so a Delete never reaches another app.
  */
-export async function sendKey(key: string): Promise<void> {
-    try {
-        // First ensure DaVinci Resolve is focused
-        await execAsync(`osascript -e 'tell application "DaVinci Resolve" to activate'`);
-        await new Promise(resolve => setTimeout(resolve, 100)); // Small delay
-        
-        const script = `tell application "System Events" to keystroke "${key}"`;
-        streamDeck.logger.info(`Executing AppleScript: ${script}`);
-        await execAsync(`osascript -e '${script}'`);
-    } catch (error) {
-        streamDeck.logger.error('Error sending key:', error);
-        throw error;
-    }
+function buildScript(stroke: string, count: number): string {
+	return `tell application "System Events"
+	if not (exists process "Resolve") then error "DaVinci Resolve is not running"
+	set wasFront to (name of first process whose frontmost is true) is "Resolve"
+end tell
+if not wasFront then
+	tell application "DaVinci Resolve" to activate
+	repeat 20 times
+		delay 0.05
+		tell application "System Events" to set isFront to (name of first process whose frontmost is true) is "Resolve"
+		if isFront then exit repeat
+	end repeat
+	if not isFront then error "DaVinci Resolve did not come to the front"
+	delay 0.1
+end if
+tell application "System Events"
+	repeat ${count} times
+		${stroke}
+	end repeat
+end tell`;
 }
 
 /**
- * Send key combination with Command modifier
+ * Sends a shortcut to DaVinci Resolve. Calls run one at a time, in order. Equal
+ * shortcuts that are still waiting are merged, so fast dial turns keep every step.
  */
-export async function sendCommandKey(key: string): Promise<void> {
-    try {
-        // First ensure DaVinci Resolve is focused
-        await execAsync(`osascript -e 'tell application "DaVinci Resolve" to activate'`);
-        await new Promise(resolve => setTimeout(resolve, 100)); // Small delay
-        
-        let script = '';
-        
-        // Check for special keys that need key codes for better compatibility
-        if (key === '-') {
-            // Use key code for hyphen/minus (more reliable across keyboard layouts)
-            script = `tell application "System Events" to key code 27 using command down`;
-        } else if (key === '=') {
-            // Use key code for equal/plus (more reliable across keyboard layouts)
-            script = `tell application "System Events" to key code 24 using command down`;
-        } else {
-            // Use keystroke for other keys
-            script = `tell application "System Events" to keystroke "${key}" using command down`;
-        }
-        
-        streamDeck.logger.info(`Executing AppleScript: ${script}`);
-        await execAsync(`osascript -e '${script}'`);
-    } catch (error) {
-        streamDeck.logger.error('Error sending command key:', error);
-        throw error;
-    }
-}
+export function sendShortcut(shortcut: Shortcut, count = 1): Promise<void> {
+	const stroke = toAppleScript(shortcut);
 
-/**
- * Send zoom out command with alternative approaches
- */
-export async function sendZoomOutCommand(): Promise<void> {
-    try {
-        // First ensure DaVinci Resolve is focused
-        await execAsync(`osascript -e 'tell application "DaVinci Resolve" to activate'`);
-        await new Promise(resolve => setTimeout(resolve, 100));
-        
-        // Try different approaches for minus key
-        const alternatives = [
-            'tell application "System Events" to key code 27 using command down', // Key code for minus (most reliable)
-            'tell application "System Events" to keystroke "-" using command down',
-            'tell application "System Events" to keystroke (ASCII character 45) using command down' // ASCII for minus
-        ];
-        
-        streamDeck.logger.info('Trying zoom out alternatives...');
-        
-        for (const script of alternatives) {
-            try {
-                streamDeck.logger.info(`Trying: ${script}`);
-                await execAsync(`osascript -e '${script}'`);
-                streamDeck.logger.info('Success with:', script);
-                return; // Exit on first success
-            } catch (err) {
-                streamDeck.logger.warn(`Failed with ${script}:`, err);
-                continue;
-            }
-        }
-        
-        throw new Error('All zoom out alternatives failed');
-        
-    } catch (error) {
-        streamDeck.logger.error('Error sending zoom out command:', error);
-        throw error;
-    }
-}
+	if (lastJob && !lastJob.started && lastJob.stroke === stroke) {
+		lastJob.count += count;
+		return lastJob.done;
+	}
 
-/**
- * Send key with explicit application focus
- */
-export async function sendKeyWithFocus(key: string): Promise<void> {
-    try {
-        // Ensure DaVinci Resolve is focused
-        await execAsync(`osascript -e 'tell application "DaVinci Resolve" to activate'`);
-        await new Promise(resolve => setTimeout(resolve, 100)); // Small delay
-        
-        const script = `tell application "System Events" to keystroke "${key}"`;
-        await execAsync(`osascript -e '${script}'`);
-    } catch (error) {
-        streamDeck.logger.error('Error sending key with focus:', error);
-        throw error;
-    }
-} 
+	const previous = lastJob?.done ?? Promise.resolve();
+	const job: Job = { stroke, count, started: false, done: Promise.resolve() };
+	job.done = previous
+		.catch(() => undefined)
+		.then(async () => {
+			job.started = true;
+			try {
+				await execFileAsync("osascript", ["-e", buildScript(job.stroke, job.count)], { timeout: 10_000 });
+			} catch (error) {
+				streamDeck.logger.error(`Could not send "${job.stroke}" to DaVinci Resolve:`, error);
+				throw error;
+			}
+		});
+	lastJob = job;
+	return job.done;
+}
